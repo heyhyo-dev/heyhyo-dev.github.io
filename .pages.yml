@@ -1,0 +1,77 @@
+# Pages CMS 설정 — https://pagescms.org/docs/
+# 블로그 글(_posts)을 브라우저에서 편집하고, 저장하면 master 브랜치에 커밋됩니다.
+
+media:
+  input: assets/images/posts_img          # 업로드한 이미지가 저장되는 저장소 폴더
+  output: /assets/images/posts_img        # 글 본문에 기록되는 이미지 경로
+
+settings:
+  content:
+    merge: true                           # 아래에 정의하지 않은 머리말 키도 지우지 않고 보존
+
+content:
+  - name: posts
+    label: Posts
+    type: collection
+    path: _posts
+    # 예: permalink가 /sdview/pricing/ 이면 → 2026-12-07-sdview-pricing.md (기존 파일명 규칙과 동일)
+    filename:
+      template: "{year}-{month}-{day}-{permalink}.md"
+      field: create
+    view:
+      fields: [title, categories, date]
+      default:
+        sort: date
+        order: desc
+    fields:
+      - name: title
+        label: 제목
+        type: string
+        required: true
+      - name: excerpt
+        label: 요약 (excerpt)
+        type: text
+      - name: categories
+        label: 카테고리
+        type: select
+        description: 사이드바에 표시되는 카테고리입니다. 새 카테고리는 _pages/categories 페이지와 이 목록에 함께 추가하세요.
+        options:
+          multiple: true
+          values: [MM_Overview, SD_Overview, Inventory, Purchasing, Invoice, Mat.Planning, ABAP, NewABAP, UI5, RAP]
+      - name: tags
+        label: 태그
+        type: string
+        list: true
+      - name: permalink
+        label: 주소 (permalink)
+        type: string
+        required: true
+        description: "예: /sdview/pricing/ — 파일명에도 사용됩니다."
+        pattern:
+          regex: '^/[a-z0-9-]+(/[a-z0-9-]+)*/$'
+          message: "/영문소문자-숫자/ 형태로 입력하세요. 예: /sdview/pricing/"
+      - name: toc
+        label: 목차 표시 (toc)
+        type: boolean
+        default: true
+      - name: toc_sticky
+        label: 목차 고정 (toc_sticky)
+        type: boolean
+        default: true
+      - name: date
+        label: 작성일
+        type: date
+        options:
+          format: yyyy-MM-dd
+      - name: last_modified_at
+        label: 수정일
+        type: date
+        options:
+          format: yyyy-MM-dd
+      - name: body
+        label: 본문
+        type: rich-text
+        options:
+          rename: safe
+          html:
+            keep: [details, summary]
