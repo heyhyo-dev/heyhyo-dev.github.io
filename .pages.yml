@@ -28,9 +28,13 @@ content:
         label: 제목
         type: string
         required: true
-      - name: excerpt
-        label: 요약 (excerpt)
-        type: text
+      - name: body
+        label: 본문
+        type: rich-text
+        options:
+          rename: safe
+          html:
+            keep: [details, summary]
       - name: categories
         label: 카테고리
         type: select
@@ -50,14 +54,9 @@ content:
         pattern:
           regex: '^/[a-z0-9-]+(/[a-z0-9-]+)*/$'
           message: "/영문소문자-숫자/ 형태로 입력하세요. 예: /sdview/pricing/"
-      - name: toc
-        label: 목차 표시 (toc)
-        type: boolean
-        default: true
-      - name: toc_sticky
-        label: 목차 고정 (toc_sticky)
-        type: boolean
-        default: true
+      - name: excerpt
+        label: 요약 (excerpt)
+        type: text
       - name: date
         label: 작성일
         type: date
@@ -68,10 +67,13 @@ content:
         type: date
         options:
           format: yyyy-MM-dd
-      - name: body
-        label: 본문
-        type: rich-text
-        options:
-          rename: safe
-          html:
-            keep: [details, summary]
+      - name: toc
+        label: 목차 표시 (toc)
+        type: boolean
+        hidden: true             # 폼에서 숨김, 값(true)은 저장됨
+        default: true
+      - name: toc_sticky
+        label: 목차 고정 (toc_sticky)
+        type: boolean
+        hidden: true             # 폼에서 숨김, 값(true)은 저장됨
+        default: true
