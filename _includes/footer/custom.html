@@ -1,3 +1,15 @@
 <!-- start custom footer snippets -->
-
+<script>
+  // 본문 이미지 클릭 시 확대: 링크로 감싸지 않은 <img>를 테마의 Magnific Popup(.image-popup)에 연결
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".page__content img").forEach(function (img) {
+      if (img.closest("a")) return;
+      var link = document.createElement("a");
+      link.href = img.currentSrc || img.src;
+      link.className = "image-popup";
+      img.parentNode.insertBefore(link, img);
+      link.appendChild(img);
+    });
+  });
+</script>
 <!-- end custom footer snippets -->
