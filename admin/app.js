@@ -5,6 +5,9 @@
 (function () {
   'use strict';
 
+  // 버전: 올릴 때마다 이 값, version.json, index.html 의 ?v= 를 같이 올린다
+  var VERSION = '2.2.0';
+
   // ───────────────────────── 설정 ─────────────────────────
   var CFG = {
     owner: 'heyhyo-dev',
@@ -12,6 +15,7 @@
     branch: 'master',
     site: 'https://heyhyo-dev.github.io',
     postsDir: '_posts',
+    draftsDir: '_drafts',
     imgDir: 'assets/images/posts_img',
     videoDir: 'assets/videos'
   };
@@ -20,6 +24,7 @@
   var TOKEN_KEY = 'heyhyo-admin-token';
   var DRAFT_PREFIX = 'heyhyo-admin-draft:';
   var MAX_IMAGE_MB = 10;
+  var IMG_MAX_W = 1600, IMG_KEEP_BYTES = 300 * 1024;   // 이보다 크면 올리기 전에 줄이고 압축
   var MAX_VIDEO_MB = 50;
 
   // 카테고리 → 사이드바 표시명은 _pages/categories 의 taxonomy 와 같아야 함
@@ -167,7 +172,8 @@
   var isMobile = function () { return window.matchMedia('(max-width: 900px)').matches; };
 
   function newDoc() {
-    return { path: null, sha: null, crlf: false, extra: {}, wwAuthored: true, risky: false, riskyTags: [], pending: {} };
+    return { path: null, sha: null, crlf: false, extra: {}, wwAuthored: true, risky: false, riskyTags: [], pending: {},
+      status: 'new', publishAt: '', origDate: '', teaser: 'auto', teaserTouched: false };
   }
 
   // ───────────────────────── 유틸 ─────────────────────────
@@ -197,13 +203,15 @@
         bt.textContent = b.label;
         bt.onclick = function () {
           var input = box.querySelector('input');
+          var v = typeof b.value === 'function' ? b.value(box) : b.value === '$input' ? (input ? input.value : '') : b.value;
+          if (v === undefined) return;   // 함수가 undefined 를 주면 창을 닫지 않음(입력 오류)
           $('modal').hidden = true;
-          resolve(b.value === '$input' ? (input ? input.value : '') : b.value);
+          resolve(v);
         };
         acts.appendChild(bt);
       });
       $('modal').hidden = false;
-      var inp = box.querySelector('input');
+      var inp = box.querySelector('input:not([type=radio]):not([data-nofocus])');
       if (inp) { inp.focus(); inp.onkeydown = function (e) { if (e.key === 'Enter') acts.lastChild.click(); }; }
     });
   }
@@ -851,19 +859,50 @@
     if (file.name && /\.([a-z0-9]+)$/i.test(file.name)) return file.name.match(/\.([a-z0-9]+)$/i)[1].toLowerCase();
     return ((file.type || '').split('/')[1] || 'bin').replace('jpeg', 'jpg').replace('svg+xml', 'svg').replace('quicktime', 'mov');
   }
+  function kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
+  function canvasBlob(c, type, q) { return new Promise(function (res) { c.toBlob(function (b) { res(b); }, type, q); }); }
+  // 큰 사진은 가로 IMG_MAX_W 이하로 줄이고 WebP/PNG 중 더 작은 쪽으로 저장한다. GIF·SVG는 그대로 둔다.
+  function prepareImage(file) {
+    if (!/^image\/(png|jpeg|webp|bmp)$/.test(file.type || '')) return Promise.resolve(file);
+    var url = URL.createObjectURL(file);
+    return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = rej; im.src = url; })
+      .then(function (im) {
+        var w = im.naturalWidth, h = im.naturalHeight;
+        if (!w || (w <= IMG_MAX_W && file.size <= IMG_KEEP_BYTES)) return file;
+        var scale = Math.min(1, IMG_MAX_W / w), c = document.createElement('canvas');
+        c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+        var ctx = c.getContext('2d');
+        if (!/png|webp/.test(file.type)) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(im, 0, 0, c.width, c.height);
+        return Promise.all([canvasBlob(c, 'image/webp', 0.9), canvasBlob(c, 'image/png')]).then(function (bs) {
+          var cands = bs.filter(function (b) { return b && b.size; });
+          if (scale === 1) cands.push(file);          // 줄일 필요가 없으면 원본보다 작을 때만 바꾼다
+          cands.sort(function (a, b) { return a.size - b.size; });
+          return cands[0] || file;
+        });
+      })
+      .catch(function () { return file; })
+      .then(function (r) { URL.revokeObjectURL(url); return r; });
+  }
   function uploadBlob(file, kind) {
-    var mb = file.size / 1024 / 1024, max = kind === 'video' ? MAX_VIDEO_MB : MAX_IMAGE_MB;
-    if (mb > max) return Promise.reject(new Error(mb.toFixed(1) + 'MB — ' + max + 'MB 이하만 올릴 수 있어요.' + (kind === 'video' ? ' 긴 영상은 YouTube에 올린 뒤 "YouTube 영상" 블록을 쓰세요.' : '')));
-    var path = mediaPath(kind, extOf(file));
-    setStatus((kind === 'video' ? '영상' : '이미지') + ' 업로드 중… (' + mb.toFixed(1) + 'MB)');
-    return blobToB64(file)
-      .then(function (b64) { return gh('/git/blobs', { method: 'POST', body: { content: b64, encoding: 'base64' } }); })
-      .then(function (res) {
-        var url = URL.createObjectURL(file);
-        cur.pending[path] = { sha: res.sha, url: url };
-        setStatus('');
-        return { path: path, url: url };
-      }, function (e) { setStatus(''); throw e; });
+    var max = kind === 'video' ? MAX_VIDEO_MB : MAX_IMAGE_MB, before = file.size;
+    if (kind === 'image') setStatus('사진 최적화 중…');
+    var prep = kind === 'image' ? prepareImage(file) : Promise.resolve(file);
+    return prep.then(function (f) {
+      var mb = f.size / 1024 / 1024;
+      if (mb > max) throw new Error(mb.toFixed(1) + 'MB — ' + max + 'MB 이하만 올릴 수 있어요.' + (kind === 'video' ? ' 긴 영상은 YouTube에 올린 뒤 "YouTube 영상" 블록을 쓰세요.' : ''));
+      var path = mediaPath(kind, extOf(f)), shrunk = f !== file;
+      setStatus((kind === 'video' ? '영상' : '사진') + ' 업로드 중… ' + (shrunk ? kb(before) + ' → ' + kb(f.size) : kb(f.size)));
+      return blobToB64(f)
+        .then(function (b64) { return gh('/git/blobs', { method: 'POST', body: { content: b64, encoding: 'base64' } }); })
+        .then(function (res) {
+          var url = URL.createObjectURL(f);
+          cur.pending[path] = { sha: res.sha, url: url };
+          setStatus(shrunk ? '사진 압축 ' + kb(before) + ' → ' + kb(f.size) : '');
+          return { path: path, url: url };
+        });
+    }).catch(function (e) { setStatus(''); throw e; });
   }
   function onImage(blob, callback) {
     uploadBlob(blob, 'image').then(function (r) { callback(r.url, ''); markDirty(); })
@@ -958,7 +997,7 @@
         ['code', 'codeblock']
       ],
       hooks: { addImageBlobHook: onImage },
-      events: { change: function () { if (!suppressChange) markDirty(); } }
+      events: { change: function () { if (!suppressChange) markDirty(); clearTimeout(teaserTimer); teaserTimer = setTimeout(refreshTeaser, 700); } }
     });
     fitEditor();
     window.addEventListener('resize', fitEditor);
@@ -1061,7 +1100,7 @@
     var m = readMeta(), ok = PERMALINK_RE.test(m.permalink);
     $('permalink').classList.toggle('invalid', !!m.permalink && !ok);
     $('permalinkHint').textContent = m.permalink && !ok ? '형식: /영문소문자-숫자/  예) /sdview/pricing/' : '';
-    $('filePreview').textContent = cur.path || (ok ? newPath(m) : '주소를 입력하면 정해집니다');
+    $('filePreview').textContent = cur.path || (ok ? newPath(m) + '  (비공개·예약이면 ' + draftPathFor(m) + ')' : '주소를 입력하면 정해집니다');
   }
   function onCategoryChange(init) {
     var c = catInfo($('category').value), p = $('permalink').value.trim();
@@ -1091,7 +1130,7 @@
     try {
       localStorage.setItem(draftKey(), JSON.stringify({
         meta: readMeta(), md: src, pending: pend, baseSha: cur.sha, wwAuthored: cur.wwAuthored, risky: cur.risky, riskyTags: cur.riskyTags,
-        mode: editor.isWysiwygMode() ? 'wysiwyg' : 'markdown', savedAt: Date.now()
+        mode: editor.isWysiwygMode() ? 'wysiwyg' : 'markdown', teaser: cur.teaser, teaserTouched: cur.teaserTouched, savedAt: Date.now()
       }));
       setStatus('임시저장됨 ' + new Date().toTimeString().slice(0, 5));
     } catch (e) { setStatus('임시저장 실패(저장공간 부족)'); }
@@ -1113,6 +1152,8 @@
       writeMeta(d.meta);
       setMode(d.mode === 'markdown' ? 'markdown' : 'wysiwyg', true);
       setRaw(toDisplay(d.md));   // 임시저장본은 편집기 형식 그대로
+      if (d.teaser != null) { cur.teaser = d.teaser; cur.teaserTouched = !!d.teaserTouched; }
+      refreshTeaser();
       dirty = true;
     });
   }
@@ -1144,6 +1185,7 @@
     writeMeta({ category: CATEGORIES[0].name, date: today(), modified: today() });
     setMode('wysiwyg', true);
     setBody('');
+    renderPubState(); refreshTeaser();
     dirty = false;
     return maybeRestore().then(function (restored) {
       if (!restored) onCategoryChange(true);
@@ -1159,6 +1201,10 @@
       var parsed = parsePost(b64ToUtf8(file.content)), fm = parsed.fm;
       cur = newDoc();
       cur.path = p.path; cur.sha = file.sha; cur.crlf = parsed.crlf; cur.extra = fm;
+      cur.origDate = String(fm.date || '');
+      cur.publishAt = fm.publish_at ? String(fm.publish_at) : '';
+      cur.status = isDraftPath(p.path) ? (cur.publishAt ? 'scheduled' : 'private') : 'post';
+      cur.teaser = (fm.header && (fm.header.teaser || fm.header.og_image)) || '';
       var cats = flat(fm.categories);
       if (cats[0] && !catInfo(cats[0]) && !Array.prototype.some.call($('category').options, function (o) { return o.value === cats[0]; })) {
         var o = el('option'); o.value = o.textContent = cats[0]; $('category').appendChild(o);
@@ -1188,7 +1234,8 @@
       setBody(parsed.body);
       $('fileLabel').textContent = p.path;
       $('viewLink').href = CFG.site + (fm.permalink || '/');
-      $('viewLink').hidden = false;
+      $('viewLink').hidden = cur.status !== 'post';
+      renderPubState(); refreshTeaser();
       highlight(p.path);
       dirty = false;
       setStatus('');
@@ -1197,10 +1244,15 @@
   }
 
   // ───────────────────────── 글 목록 ─────────────────────────
+  function isDraftPath(path) { return String(path || '').indexOf(CFG.draftsDir + '/') === 0; }
+  function listDir(dir) {
+    return gh('/contents/' + dir + '?ref=' + CFG.branch).catch(function (e) { if (e.status === 404) return []; throw e; });
+  }
   function loadPosts() {
-    return gh('/contents/' + CFG.postsDir + '?ref=' + CFG.branch).then(function (files) {
-      posts = files.filter(function (f) { return /\.(md|markdown)$/.test(f.name); }).map(function (f) {
-        return { path: f.path, name: f.name, sha: f.sha, title: f.name.replace(/\.md$/, ''), date: f.name.slice(0, 10) };
+    return Promise.all([listDir(CFG.postsDir), listDir(CFG.draftsDir)]).then(function (lists) {
+      posts = lists[0].concat(lists[1]).filter(function (f) { return /\.(md|markdown)$/.test(f.name); }).map(function (f) {
+        var draft = isDraftPath(f.path);
+        return { path: f.path, name: f.name, sha: f.sha, title: f.name.replace(/\.md$/, ''), date: draft ? '' : f.name.slice(0, 10), status: draft ? 'private' : 'post', publishAt: '' };
       });
       renderList();
       var i = 0;
@@ -1211,17 +1263,24 @@
           return gh('/contents/' + encPath(p.path) + '?ref=' + CFG.branch).then(function (f) {
             var fm = parsePost(b64ToUtf8(f.content)).fm;
             p.title = fm.title || p.title; p.category = flat(fm.categories)[0] || ''; p.date = String(fm.date || p.date).slice(0, 10);
+            if (p.status !== 'post' && fm.publish_at) { p.status = 'scheduled'; p.publishAt = String(fm.publish_at); }
           }).catch(function () { });
         })).then(function () { renderList(); next(); });
       })();
     }).catch(function (e) { $('postList').innerHTML = '<li class="muted">목록을 불러오지 못했습니다: ' + esc(e.message) + '</li>'; });
   }
+  function badge(p) {
+    if (p.status === 'scheduled') return '<span class="badge badge--sched">예약 ' + esc(fmtKst(p.publishAt)) + '</span>';
+    if (p.status === 'private') return '<span class="badge badge--private">비공개</span>';
+    return '';
+  }
   function renderList() {
     var qv = $('search').value.trim().toLowerCase();
+    var rank = function (p) { return p.status === 'post' ? 1 : 0; };
     var html = posts.filter(function (p) { return !qv || (p.title + ' ' + (p.category || '')).toLowerCase().indexOf(qv) >= 0; })
-      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.name < b.name ? 1 : -1); })
+      .sort(function (a, b) { return rank(a) - rank(b) || (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.name < b.name ? 1 : -1)); })
       .map(function (p) {
-        return '<li class="post' + (cur && cur.path === p.path ? ' on' : '') + '" data-path="' + esc(p.path) + '"><span class="t">' + esc(p.title) +
+        return '<li class="post' + (cur && cur.path === p.path ? ' on' : '') + '" data-path="' + esc(p.path) + '">' + badge(p) + '<span class="t">' + esc(p.title) +
           '</span><span class="d">' + esc(p.date) + (p.category ? ' · ' + esc(p.category) : '') + '</span></li>';
       }).join('');
     $('postList').innerHTML = html || '<li class="muted">글이 없습니다</li>';
@@ -1231,12 +1290,101 @@
   }
 
   // ───────────────────────── 발행 ─────────────────────────
+  // ── 시간(한국 표준시) ──
+  function kstParts(d) {
+    var k = new Date(d.getTime() + 9 * 3600 * 1000);
+    return { y: k.getUTCFullYear(), m: pad(k.getUTCMonth() + 1), d: pad(k.getUTCDate()), h: pad(k.getUTCHours()), i: pad(k.getUTCMinutes()), s: pad(k.getUTCSeconds()) };
+  }
+  function kstDate(d) { var k = kstParts(d); return k.y + '-' + k.m + '-' + k.d; }
+  function kstStamp(d) { var k = kstParts(d); return k.y + '-' + k.m + '-' + k.d + ' ' + k.h + ':' + k.i + ':' + k.s + ' +0900'; }
+  function kstIso(d) { var k = kstParts(d); return k.y + '-' + k.m + '-' + k.d + 'T' + k.h + ':' + k.i + ':00+09:00'; }
+  function kstInput(d) { var k = kstParts(d); return k.y + '-' + k.m + '-' + k.d + 'T' + k.h + ':' + k.i; }
+  function parseKstInput(v) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v) ? new Date(v + ':00+09:00') : null; }
+  function fmtKst(iso) { var d = new Date(iso); if (isNaN(d)) return String(iso); var k = kstParts(d); return (+k.m) + '/' + (+k.d) + ' ' + k.h + ':' + k.i; }
+
+  function renderPubState() {
+    var t = { 'new': '새 글 (아직 저장 안 됨)', post: '공개됨', 'private': '비공개 저장됨 — 블로그에 안 보임', scheduled: '예약됨 — ' + fmtKst(cur.publishAt) + ' (한국 시간) 공개' }[cur.status] || '';
+    $('pubState').textContent = t;
+    $('pubState').className = 'pubstate pubstate--' + cur.status;
+  }
+
+  // ── 대표 이미지 ──
+  var teaserTimer = null;
+  var IMG_IN_BODY = /!\[[^\]]*\]\((\/assets\/[^)\s#]+)/g;
+  function bodyImages() {
+    var src = toCanonical(editor.getMarkdown()), out = [], m;
+    IMG_IN_BODY.lastIndex = 0;
+    while ((m = IMG_IN_BODY.exec(src))) if (out.indexOf(m[1]) < 0) out.push(m[1]);
+    return out;
+  }
+  function displayUrl(p) { return cur.pending[p] && cur.pending[p].url ? cur.pending[p].url : RAW + p; }
+  function refreshTeaser() {
+    if (!cur || !editor) return;
+    var sel = $('teaser'), imgs = bodyImages(), v = cur.teaser || '';
+    var opts = [['', '없음'], ['auto', '본문 첫 번째 사진 (자동)']];
+    imgs.forEach(function (p, i) { opts.push([p, '사진 ' + (i + 1) + ' · ' + p.split('/').pop()]); });
+    if (v && v !== 'auto' && imgs.indexOf(v) < 0) opts.push([v, '현재 지정 · ' + v.split('/').pop()]);
+    sel.innerHTML = opts.map(function (o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('');
+    sel.value = v;
+    var shown = v === 'auto' ? imgs[0] : v, pv = $('teaserPreview');
+    if (shown) { if (pv.getAttribute('src') !== displayUrl(shown)) pv.src = displayUrl(shown); pv.hidden = false; }
+    else { pv.hidden = true; pv.removeAttribute('src'); }
+  }
+  function resolveTeaser(body) {
+    if (cur.teaser !== 'auto') return cur.teaser || '';
+    IMG_IN_BODY.lastIndex = 0;
+    var m = IMG_IN_BODY.exec(body);
+    return m ? m[1] : '';
+  }
+  function applyTeaser(extra, body) {
+    if (cur.path && !cur.teaserTouched) return;          // 기존 글은 직접 바꿨을 때만 손댄다
+    var t = resolveTeaser(body), h = extra.header && typeof extra.header === 'object' ? extra.header : {};
+    if (t) { h.teaser = t; h.og_image = t; } else { delete h.teaser; delete h.og_image; }
+    if (Object.keys(h).length) extra.header = h; else delete extra.header;
+  }
+
+  // ── 저장 경로 ──
+  function postPathFor(date, meta) { return CFG.postsDir + '/' + date + '-' + slugFromPermalink(meta.permalink) + '.md'; }
+  function draftPathFor(meta) { return CFG.draftsDir + '/' + slugFromPermalink(meta.permalink) + '.md'; }
+  function targetPath(mode, meta) {
+    if (mode === 'post') return cur.path && !isDraftPath(cur.path) ? cur.path : postPathFor(cur.path ? today() : meta.date, meta);
+    return cur.path && isDraftPath(cur.path) ? cur.path : draftPathFor(meta);
+  }
+
   function validate(meta) {
     if (!meta.title) return '제목을 입력하세요.';
     if (!meta.category) return '카테고리를 선택하세요.';
     if (!PERMALINK_RE.test(meta.permalink)) return '주소(permalink)를 /영문소문자/ 형태로 입력하세요. 예) /sdview/pricing/';
-    if (!cur.path && posts.some(function (p) { return p.path === newPath(meta); })) return '같은 파일이 이미 있습니다: ' + newPath(meta);
     return '';
+  }
+
+  function askMode(media) {
+    var def = cur.status === 'private' || cur.status === 'scheduled' ? cur.status : 'post';
+    var at = cur.publishAt && !isNaN(new Date(cur.publishAt)) ? new Date(cur.publishAt) : null;
+    if (!at || at < new Date()) { at = new Date(Date.now() + 86400000); at = parseKstInput(kstDate(at) + 'T09:00'); }
+    function opt(v, title, desc, extra) {
+      return '<label class="pubopt"><input type="radio" name="pubmode" value="' + v + '"' + (v === def ? ' checked' : '') + '>' +
+        '<span><b>' + title + '</b><small>' + desc + '</small>' + (extra || '') + '</span></label>';
+    }
+    var html = '<h3>어떻게 저장할까요?</h3>' + (media ? '<p class="muted">이미지·영상 ' + media + '개 포함</p>' : '') +
+      '<div class="pubopts">' +
+      opt('post', '지금 공개 발행', '블로그에 바로 올라갑니다. 반영까지 1~2분.') +
+      opt('scheduled', '예약 발행', '정한 시간(한국 시간)이 지나면 자동으로 공개됩니다. 보통 15분 안에 반영돼요.',
+        '<input type="datetime-local" id="schedAt" data-nofocus value="' + kstInput(at) + '">') +
+      opt('private', '비공개 저장', '블로그에는 안 보이고, 다른 기기에서 열어 이어 쓸 수 있어요.') +
+      '</div><p class="muted" id="modeErr"></p>';
+    var p = modal(html, [{ label: '취소', value: null }, {
+      label: '확인', primary: true, value: function (box) {
+        var r = box.querySelector('input[name=pubmode]:checked'), mode = r ? r.value : 'post';
+        if (mode !== 'scheduled') return { mode: mode };
+        var d = parseKstInput(box.querySelector('#schedAt').value);
+        if (!d || d.getTime() < Date.now() + 60000) { box.querySelector('#modeErr').textContent = '예약 시간은 지금보다 뒤여야 합니다.'; return undefined; }
+        return { mode: mode, at: d };
+      }
+    }]);
+    var box = $('modalBox'), sched = box.querySelector('#schedAt');
+    sched.addEventListener('focus', function () { box.querySelector('input[value=scheduled]').checked = true; });
+    return p;
   }
 
   function publish() {
@@ -1245,52 +1393,79 @@
     var body = getBody();
     if (!body.trim()) return toast('본문이 비어 있습니다.', true);
     if (!/^\n/.test(body)) body = '\n' + body;
-    var text = '---\n' + buildFrontMatter(meta, cur.extra) + '\n---\n' + body;
+    var media = referencedPending(body);
+    askMode(media.length).then(function (choice) {
+      if (!choice) return;
+      var mode = choice.mode, path = targetPath(mode, meta), oldPath = cur.path;
+      if (path !== oldPath && posts.some(function (p) { return p.path === path; })) return toast('같은 파일이 이미 있습니다: ' + path + ' — 주소(permalink)를 바꿔 주세요.', true, 8000);
+      if (mode === 'post' && !oldPath && meta.date > today()) return toast('작성일이 오늘 이후입니다. 나중에 공개하려면 "예약 발행"을 쓰세요.', true, 8000);
+      var warn = oldPath && !isDraftPath(oldPath) && mode !== 'post'
+        ? confirmBox('블로그에서 내려갈까요?', '공개된 글을 ' + (mode === 'private' ? '비공개' : '예약') + '로 바꾸면 블로그에서 사라집니다.', '계속') : Promise.resolve(true);
+      return warn.then(function (ok) { if (ok) return save(mode, choice.at, meta, body, path, oldPath, media); });
+    });
+  }
+
+  function save(mode, at, meta, body, path, oldPath, media) {
+    var now = new Date(), extra = JSON.parse(JSON.stringify(cur.extra || {})), date;
+    if (mode === 'post') {
+      if (oldPath && isDraftPath(oldPath)) { date = kstStamp(now); meta.date = kstDate(now); }               // 비공개·예약 글을 지금 공개
+      else if (cur.origDate && cur.origDate.slice(0, 10) === meta.date) date = cur.origDate;              // 기존 시각 유지
+      else if (meta.date === today()) date = kstStamp(now);                                                // 오늘 글은 시각까지
+      else date = meta.date;
+      delete extra.publish_at;
+    } else if (mode === 'scheduled') {
+      meta.date = kstDate(at); date = meta.date; extra.publish_at = kstIso(at);
+    } else {
+      date = meta.date; delete extra.publish_at;
+    }
+    applyTeaser(extra, body);
+    var text = '---\n' + buildFrontMatter(Object.assign({}, meta, { date: date }), extra) + '\n---\n' + body;
     if (!/\n$/.test(text)) text += '\n';
     if (cur.crlf) text = text.replace(/\n/g, '\r\n');
-    var path = cur.path || newPath(meta), media = referencedPending(body), isNew = !cur.path;
 
-    confirmBox(isNew ? '새 글을 발행할까요?' : '수정 내용을 발행할까요?',
-      '<code>' + esc(path) + '</code>' + (media.length ? '<br>이미지·영상 ' + media.length + '개 포함' : '') +
-      '<br><span class="muted">GitHub에 커밋되고, 보통 1~2분 뒤 블로그에 반영됩니다.</span>', '발행').then(function (ok) {
-      if (!ok) return;
-      $('publishBtn').disabled = true;
-      setStatus('발행 중…');
-      var headSha;
-      var check = isNew ? Promise.resolve() : gh('/contents/' + encPath(path) + '?ref=' + CFG.branch).then(function (f) {
-        if (f.sha !== cur.sha) {
-          return confirmBox('원본이 바뀌었습니다', '이 글을 연 뒤 GitHub에서 원본이 수정되었습니다. 덮어쓸까요?', '덮어쓰기').then(function (yes) {
-            if (!yes) throw new Error('CANCEL');
-          });
-        }
-      });
-      check.then(function () { return gh('/git/ref/heads/' + CFG.branch); })
-        .then(function (ref) { headSha = ref.object.sha; return gh('/git/commits/' + headSha); })
-        .then(function (commit) {
-          var tree = [{ path: path, mode: '100644', type: 'blob', content: text }];
-          media.forEach(function (p) { tree.push({ path: p.replace(/^\//, ''), mode: '100644', type: 'blob', sha: cur.pending[p].sha }); });
-          return gh('/git/trees', { method: 'POST', body: { base_tree: commit.tree.sha, tree: tree } });
-        })
-        .then(function (tree) { return gh('/git/commits', { method: 'POST', body: { message: (isNew ? 'Publish: ' : 'Update: ') + meta.title, tree: tree.sha, parents: [headSha] } }); })
-        .then(function (commit) { return gh('/git/refs/heads/' + CFG.branch, { method: 'PATCH', body: { sha: commit.sha } }).then(function () { return commit; }); })
-        .then(function (commit) {
-          clearDraft();
-          cur.path = path;
-          clearDraft();
-          return gh('/contents/' + encPath(path) + '?ref=' + commit.sha).then(function (f) {
-            cur.sha = f.sha; dirty = false;
-            $('fileLabel').textContent = path;
-            $('viewLink').href = CFG.site + meta.permalink; $('viewLink').hidden = false;
-            if (isNew) posts.unshift({ path: path, name: path.split('/').pop(), title: meta.title, category: meta.category, date: meta.date });
-            else posts.forEach(function (p) { if (p.path === path) { p.title = meta.title; p.category = meta.category; p.date = meta.date; } });
-            renderList(); highlight(path); updateFilePreview();
-            toast('발행했습니다. 블로그 반영까지 1~2분 걸립니다.');
-            watchBuild(commit.sha);
-          });
-        })
-        .catch(function (e) { setStatus(''); if (e.message !== 'CANCEL') toast('발행 실패: ' + e.message, true); })
-        .then(function () { $('publishBtn').disabled = false; });
+    $('publishBtn').disabled = true;
+    setStatus(mode === 'post' ? '발행 중…' : '저장 중…');
+    var headSha;
+    var check = !oldPath ? Promise.resolve() : gh('/contents/' + encPath(oldPath) + '?ref=' + CFG.branch).then(function (f) {
+      if (f.sha !== cur.sha) {
+        return confirmBox('원본이 바뀌었습니다', '이 글을 연 뒤 GitHub에서 원본이 수정되었습니다. 덮어쓸까요?', '덮어쓰기').then(function (yes) {
+          if (!yes) throw new Error('CANCEL');
+        });
+      }
     });
+    var label = { post: oldPath && !isDraftPath(oldPath) ? 'Update: ' : 'Publish: ', 'private': 'Save draft: ', scheduled: 'Schedule ' + (at ? kstStamp(at).slice(0, 16) : '') + ' KST: ' }[mode];
+    return check.then(function () { return gh('/git/ref/heads/' + CFG.branch); })
+      .then(function (ref) { headSha = ref.object.sha; return gh('/git/commits/' + headSha); })
+      .then(function (commit) {
+        var tree = [{ path: path, mode: '100644', type: 'blob', content: text }];
+        if (oldPath && oldPath !== path) tree.push({ path: oldPath, mode: '100644', type: 'blob', sha: null });   // 옮기기 = 옛 파일 삭제
+        media.forEach(function (p) { tree.push({ path: p.replace(/^\//, ''), mode: '100644', type: 'blob', sha: cur.pending[p].sha }); });
+        return gh('/git/trees', { method: 'POST', body: { base_tree: commit.tree.sha, tree: tree } });
+      })
+      .then(function (tree) { return gh('/git/commits', { method: 'POST', body: { message: label + meta.title, tree: tree.sha, parents: [headSha] } }); })
+      .then(function (commit) { return gh('/git/refs/heads/' + CFG.branch, { method: 'PATCH', body: { sha: commit.sha } }).then(function () { return commit; }); })
+      .then(function (commit) {
+        clearDraft();
+        cur.path = path;
+        clearDraft();
+        return gh('/contents/' + encPath(path) + '?ref=' + commit.sha).then(function (f) {
+          cur.sha = f.sha; dirty = false;
+          cur.status = mode; cur.publishAt = extra.publish_at || ''; cur.extra = extra;
+          cur.origDate = mode === 'post' ? date : ''; cur.teaserTouched = false;
+          cur.teaser = (extra.header && extra.header.teaser) || (cur.teaser === 'auto' ? '' : cur.teaser);
+          writeMeta(meta);
+          $('fileLabel').textContent = path;
+          $('viewLink').href = CFG.site + meta.permalink; $('viewLink').hidden = mode !== 'post';
+          posts = posts.filter(function (p) { return p.path !== oldPath && p.path !== path; });
+          posts.unshift({ path: path, name: path.split('/').pop(), title: meta.title, category: meta.category, date: meta.date, status: mode, publishAt: cur.publishAt });
+          renderList(); highlight(path); updateFilePreview(); renderPubState(); refreshTeaser();
+          if (mode === 'post') { toast('발행했습니다. 블로그 반영까지 1~2분 걸립니다.'); watchBuild(commit.sha); }
+          else if (mode === 'scheduled') { setStatus('예약 저장됨'); toast(fmtKst(cur.publishAt) + '(한국 시간)에 자동 공개됩니다.'); }
+          else { setStatus('비공개 저장됨'); toast('비공개로 저장했습니다. 블로그에는 보이지 않습니다.'); }
+        });
+      })
+      .catch(function (e) { setStatus(''); if (e.message !== 'CANCEL') toast('저장 실패: ' + e.message, true); })
+      .then(function () { $('publishBtn').disabled = false; });
   }
   function watchBuild(sha) {
     var tries = 0;
@@ -1373,7 +1548,8 @@
       });
     };
     $('menuBtn').onclick = function () { openDrawer('posts'); };
-    $('metaBtn').onclick = function () { openDrawer('meta'); };
+    $('metaBtn').onclick = function () { openDrawer('meta'); refreshTeaser(); };
+    $('teaser').onchange = function () { cur.teaser = this.value; cur.teaserTouched = true; refreshTeaser(); markDirty(); };
     $('scrim').onclick = closeDrawers;
     document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = closeDrawers; });
     document.addEventListener('keydown', function (e) {
@@ -1407,6 +1583,26 @@
       $('loginMsg').textContent = e.status === 401 ? '토큰이 올바르지 않습니다.' : e.status === 404 ? '저장소에 접근할 수 없습니다. 토큰의 저장소 선택을 확인하세요.' : e.message;
     });
   }
+
+  // ───────────────────────── 자동 업데이트 ─────────────────────────
+  // version.json 이 지금 버전과 다르면 한 번 새로고침해서 새 파일을 받는다.
+  // index.html 이 app.js?v=버전 으로 불러오므로, 새 index.html 만 받으면 나머지도 새 주소로 받아진다.
+  function checkUpdate() {
+    return fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.v || j.v === VERSION) return false;
+      var key = 'heyhyo-admin-updated-to';
+      if (sessionStorage.getItem(key) === j.v) return false;   // 같은 버전으로는 한 번만 시도
+      sessionStorage.setItem(key, j.v);
+      return Promise.all(['./', 'index.html'].map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () { }); })).then(function () {
+        if (dirty) saveDraft();
+        location.reload();
+        return true;
+      });
+    }).catch(function () { return false; });
+  }
+  checkUpdate();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !dirty) checkUpdate(); });
+  $('ver').textContent = 'v' + VERSION;
 
   $('loginBtn').onclick = login;
   $('token').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });

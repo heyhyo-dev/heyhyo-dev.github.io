@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#7a4a8c">
   <title>heyhyo Devlog · 글쓰기</title>
-  <link rel="stylesheet" href="lib/editor-bundle.css">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="lib/editor-bundle.css?v=2.2.0">
+  <link rel="stylesheet" href="app.css?v=2.2.0">
 </head>
 <body>
 
@@ -36,19 +36,20 @@
     <aside class="side drawer drawer--left">
       <div class="side__head">
         <div class="drawer__top">
-          <a class="side__brand" href="/" target="_blank" rel="noopener">heyhyo Devlog ↗</a>
+          <a class="side__brand" href="/">heyhyo Devlog</a>
           <button class="iconbtn only-mobile" data-close aria-label="닫기">✕</button>
         </div>
         <button id="newBtn" class="btn btn--primary btn--block">＋ 새 글</button>
         <input id="search" class="side__search" placeholder="글 검색">
       </div>
       <ul id="postList" class="side__list"><li class="muted">불러오는 중…</li></ul>
-      <div class="side__foot"><button id="logoutBtn" class="linkbtn">토큰 지우기</button></div>
+      <div class="side__foot"><button id="logoutBtn" class="linkbtn">토큰 지우기</button><span id="ver" class="side__ver"></span></div>
     </aside>
 
     <main class="main">
       <header class="topbar">
         <button id="menuBtn" class="iconbtn only-mobile" aria-label="글 목록">☰</button>
+        <a id="homeLink" class="homebtn" href="/" title="블로그 메인으로 (쓰던 글은 임시저장됩니다)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg><span class="hide-mobile">블로그 메인</span></a>
         <span id="fileLabel" class="topbar__file">새 글</span>
         <span id="status" class="topbar__status"></span>
         <span class="spacer"></span>
@@ -81,6 +82,7 @@
             <b>글 정보</b>
             <button class="iconbtn" data-close aria-label="닫기">✕</button>
           </div>
+          <div id="pubState" class="pubstate"></div>
           <label>카테고리
             <select id="category"></select>
           </label>
@@ -94,6 +96,10 @@
           <label>요약 (excerpt)
             <textarea id="excerpt" rows="2" placeholder="목록에 보이는 한 줄 설명"></textarea>
           </label>
+          <label>대표 이미지 <small>관련 글 목록·링크 공유 미리보기에 쓰입니다</small>
+            <select id="teaser"></select>
+          </label>
+          <img id="teaserPreview" class="teaser-preview" alt="대표 이미지 미리보기" hidden>
           <div class="meta__row">
             <label>작성일 <input id="date" type="date"></label>
             <label>수정일 <input id="modified" type="date"></label>
@@ -115,6 +121,8 @@
               <li>블록 왼쪽 <b>⋮⋮</b> → 이동·복제·삭제</li>
               <li>사진 클릭 → 모서리 끌어서 크기 조절</li>
               <li>캡처·GIF·영상은 <kbd>Ctrl</kbd>+<kbd>V</kbd> 또는 끌어놓기</li>
+              <li><b>발행</b> → 지금 공개 · 예약 발행 · 비공개 저장 선택</li>
+              <li>큰 사진은 올릴 때 자동으로 줄이고 압축</li>
               <li>실행 취소 <kbd>Ctrl</kbd>+<kbd>Z</kbd> · 다시 실행 <kbd>Ctrl</kbd>+<kbd>Y</kbd> (툴바 맨 왼쪽 화살표)</li>
             </ul>
           </div>
@@ -127,7 +135,7 @@
   <div id="modal" class="modal" hidden><div class="modal__box" id="modalBox"></div></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="lib/editor-bundle.js"></script>
-  <script src="app.js"></script>
+  <script src="lib/editor-bundle.js?v=2.2.0"></script>
+  <script src="app.js?v=2.2.0"></script>
 </body>
 </html>
