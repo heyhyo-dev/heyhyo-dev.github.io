@@ -2,8 +2,9 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#7a4a8c">
   <title>heyhyo Devlog · 글쓰기</title>
   <link rel="stylesheet" href="lib/editor-bundle.css">
   <link rel="stylesheet" href="app.css">
@@ -32,9 +33,12 @@
 
   <!-- 편집기 -->
   <div id="app" class="app" hidden>
-    <aside class="side">
+    <aside class="side drawer drawer--left">
       <div class="side__head">
-        <a class="side__brand" href="/" target="_blank" rel="noopener">heyhyo Devlog ↗</a>
+        <div class="drawer__top">
+          <a class="side__brand" href="/" target="_blank" rel="noopener">heyhyo Devlog ↗</a>
+          <button class="iconbtn only-mobile" data-close aria-label="닫기">✕</button>
+        </div>
         <button id="newBtn" class="btn btn--primary btn--block">＋ 새 글</button>
         <input id="search" class="side__search" placeholder="글 검색">
       </div>
@@ -44,33 +48,39 @@
 
     <main class="main">
       <header class="topbar">
+        <button id="menuBtn" class="iconbtn only-mobile" aria-label="글 목록">☰</button>
         <span id="fileLabel" class="topbar__file">새 글</span>
         <span id="status" class="topbar__status"></span>
         <span class="spacer"></span>
-        <a id="viewLink" class="btn" target="_blank" rel="noopener" hidden>블로그에서 보기 ↗</a>
+        <a id="viewLink" class="btn hide-mobile" target="_blank" rel="noopener" hidden>블로그에서 보기 ↗</a>
+        <button id="metaBtn" class="btn only-mobile">글 정보</button>
         <button id="publishBtn" class="btn btn--primary">발행</button>
       </header>
 
       <div class="workspace">
         <div class="writer">
-          <input id="title" class="title" placeholder="제목을 입력하세요  예) [SD/Overview] 가격 결정 (Pricing)">
+          <input id="title" class="title" placeholder="제목을 입력하세요" autocomplete="off">
           <div class="tplbar">
             <div class="mode">
               <button data-mode="wysiwyg" class="on">보기 편집</button>
               <button data-mode="markdown">Markdown</button>
             </div>
             <span class="tplbar__sep"></span>
+            <button id="addBlockBtn" type="button" class="tplbar__add">＋ 블록</button>
             <select id="skeleton" class="tplbar__select">
-              <option value="">📄 글 뼈대 넣기</option>
+              <option value="">📄 글 뼈대</option>
             </select>
-            <span class="tplbar__label">블록</span>
             <div id="blocks" class="tplbar__blocks"></div>
           </div>
           <div id="riskNote" class="risk" hidden></div>
           <div id="editor"></div>
         </div>
 
-        <aside class="meta">
+        <aside class="meta drawer drawer--right">
+          <div class="drawer__top only-mobile">
+            <b>글 정보</b>
+            <button class="iconbtn" data-close aria-label="닫기">✕</button>
+          </div>
           <label>카테고리
             <select id="category"></select>
           </label>
@@ -78,7 +88,7 @@
             <input id="tags" placeholder="SD, Pricing">
           </label>
           <label>주소 (permalink)
-            <input id="permalink" placeholder="/sdview/pricing/">
+            <input id="permalink" placeholder="/sdview/pricing/" autocapitalize="off" autocorrect="off" spellcheck="false">
             <small id="permalinkHint"></small>
           </label>
           <label>요약 (excerpt)
@@ -99,14 +109,19 @@
           <div class="meta__tips">
             <b>사용 팁</b>
             <ul>
-              <li>캡처는 <kbd>Ctrl</kbd>+<kbd>V</kbd>로 바로 붙여넣기</li>
-              <li>형광펜: 글자 선택 후 툴바의 <mark>형광펜</mark></li>
-              <li>작성 내용은 이 브라우저에 자동 임시저장</li>
+              <li><kbd>/</kbd> 입력 또는 <b>＋ 블록</b> → 블록 메뉴 (제목·목록·상자·코드·SAP 표·영상)</li>
+              <li><kbd>#</kbd> <kbd>-</kbd> <kbd>1.</kbd> <kbd>[]</kbd> <kbd>&gt;</kbd> + 스페이스 → 제목·목록·체크·인용</li>
+              <li>글자를 선택하면 굵게·<mark>형광펜</mark>·색 메뉴</li>
+              <li>블록 왼쪽 <b>⋮⋮</b> → 이동·복제·삭제</li>
+              <li>사진 클릭 → 모서리 끌어서 크기 조절</li>
+              <li>캡처·GIF·영상은 <kbd>Ctrl</kbd>+<kbd>V</kbd> 또는 끌어놓기</li>
+              <li>실행 취소 <kbd>Ctrl</kbd>+<kbd>Z</kbd> · 다시 실행 <kbd>Ctrl</kbd>+<kbd>Y</kbd> (툴바 맨 왼쪽 화살표)</li>
             </ul>
           </div>
         </aside>
       </div>
     </main>
+    <div id="scrim" class="scrim"></div>
   </div>
 
   <div id="modal" class="modal" hidden><div class="modal__box" id="modalBox"></div></div>
