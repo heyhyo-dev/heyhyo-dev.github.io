@@ -1,0 +1,93 @@
+# 예약 발행: _drafts 안의 글 중 publish_at 시간이 지난 글을 _posts 로 옮기고 블로그를 다시 빌드한다.
+# 글쓰기 도구(/admin)에서 "예약 발행"을 고르면 publish_at 이 기록된다.
+name: Scheduled publish
+
+on:
+  schedule:
+    # 15분마다 (정각은 GitHub 부하로 지연이 잦아 피함). 시간은 UTC 기준이지만 15분 간격이라 상관없음.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch: # Actions 탭에서 "Run workflow"로 바로 실행
+
+permissions:
+  contents: write # _drafts → _posts 이동 커밋
+  pages: write # 블로그 다시 빌드 요청
+
+concurrency:
+  group: scheduled-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Move due drafts
+        id: move
+        run: |
+          python3 - <<'PY'
+          import datetime, glob, os, re
+
+          KST = datetime.timezone(datetime.timedelta(hours=9))
+          now = datetime.datetime.now(datetime.timezone.utc)
+          moved = []
+
+          for path in sorted(glob.glob("_drafts/*.md")):
+              raw = open(path, encoding="utf-8", newline="").read()
+              nl = "\r\n" if "\r\n" in raw else "\n"
+              text = raw.replace("\r\n", "\n")
+              m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+              if not m:
+                  continue
+              fm = m.group(1)
+              pa = re.search(r"^publish_at:\s*['\"]?([^'\"\n]+?)['\"]?\s*$", fm, re.M)
+              if not pa:
+                  continue  # 비공개 글
+              try:
+                  when = datetime.datetime.fromisoformat(pa.group(1).strip())
+              except ValueError:
+                  print("skip (publish_at 형식 오류):", path)
+                  continue
+              if when.tzinfo is None:
+                  when = when.replace(tzinfo=KST)
+              if when > now:
+                  continue
+
+              k = when.astimezone(KST)
+              fm = re.sub(r"^publish_at:.*(\n|$)", "", fm, flags=re.M).rstrip("\n")
+              date_line = "date: " + k.strftime("%Y-%m-%d %H:%M:%S +0900")
+              if re.search(r"^date:.*$", fm, re.M):
+                  fm = re.sub(r"^date:.*$", lambda _: date_line, fm, count=1, flags=re.M)
+              else:
+                  fm += "\n" + date_line
+
+              slug = os.path.splitext(os.path.basename(path))[0]
+              dest = "_posts/%s-%s.md" % (k.strftime("%Y-%m-%d"), slug)
+              if os.path.exists(dest):
+                  print("skip (이미 있음):", dest)
+                  continue
+              out = "---\n" + fm + "\n---\n" + text[m.end():]
+              with open(dest, "w", encoding="utf-8", newline="") as f:
+                  f.write(out.replace("\n", nl))
+              os.remove(path)
+              moved.append(dest)
+              print("published:", path, "->", dest)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("moved=%s\n" % ("true" if moved else "false"))
+          if not moved:
+              print("공개할 예약 글 없음")
+          PY
+
+      - name: Commit and rebuild blog
+        if: steps.move.outputs.moved == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A _drafts _posts
+          git commit -m "Scheduled publish"
+          git push
+          # GITHUB_TOKEN 으로 push 한 커밋은 Pages 빌드를 일으키지 않으므로 직접 요청한다
+          gh api -X POST "repos/${{ github.repository }}/pages/builds"
