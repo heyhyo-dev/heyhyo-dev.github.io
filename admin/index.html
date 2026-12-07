@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>heyhyo Devlog · 글쓰기</title>
+  <link rel="stylesheet" href="lib/editor-bundle.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+  <!-- 로그인 -->
+  <section id="login" class="login" hidden>
+    <div class="login__box">
+      <h1>heyhyo Devlog 글쓰기</h1>
+      <p>GitHub 토큰을 한 번 입력하면 이 브라우저에 저장됩니다.</p>
+      <input id="token" type="password" placeholder="github_pat_..." autocomplete="off">
+      <button id="loginBtn" class="btn btn--primary">시작하기</button>
+      <p id="loginMsg" class="login__msg"></p>
+      <details>
+        <summary>토큰 만드는 방법</summary>
+        <ol>
+          <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token 만들기</a> (heyhyo-dev 계정으로 로그인)</li>
+          <li><b>Repository access</b>: Only select repositories → <code>heyhyo-dev.github.io</code></li>
+          <li><b>Permissions</b>: Contents → <b>Read and write</b>, Actions → <b>Read-only</b> (발행 진행 상태 표시용, 선택)</li>
+          <li>Generate token → 복사해서 위 칸에 붙여넣기</li>
+        </ol>
+      </details>
+    </div>
+  </section>
+
+  <!-- 편집기 -->
+  <div id="app" class="app" hidden>
+    <aside class="side">
+      <div class="side__head">
+        <a class="side__brand" href="/" target="_blank" rel="noopener">heyhyo Devlog ↗</a>
+        <button id="newBtn" class="btn btn--primary btn--block">＋ 새 글</button>
+        <input id="search" class="side__search" placeholder="글 검색">
+      </div>
+      <ul id="postList" class="side__list"><li class="muted">불러오는 중…</li></ul>
+      <div class="side__foot"><button id="logoutBtn" class="linkbtn">토큰 지우기</button></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <span id="fileLabel" class="topbar__file">새 글</span>
+        <span id="status" class="topbar__status"></span>
+        <span class="spacer"></span>
+        <a id="viewLink" class="btn" target="_blank" rel="noopener" hidden>블로그에서 보기 ↗</a>
+        <button id="publishBtn" class="btn btn--primary">발행</button>
+      </header>
+
+      <div class="workspace">
+        <div class="writer">
+          <input id="title" class="title" placeholder="제목을 입력하세요  예) [SD/Overview] 가격 결정 (Pricing)">
+          <div class="tplbar">
+            <div class="mode">
+              <button data-mode="wysiwyg" class="on">보기 편집</button>
+              <button data-mode="markdown">Markdown</button>
+            </div>
+            <span class="tplbar__sep"></span>
+            <select id="skeleton" class="tplbar__select">
+              <option value="">📄 글 뼈대 넣기</option>
+            </select>
+            <span class="tplbar__label">블록</span>
+            <div id="blocks" class="tplbar__blocks"></div>
+          </div>
+          <div id="riskNote" class="risk" hidden></div>
+          <div id="editor"></div>
+        </div>
+
+        <aside class="meta">
+          <label>카테고리
+            <select id="category"></select>
+          </label>
+          <label>태그 <small>쉼표로 구분</small>
+            <input id="tags" placeholder="SD, Pricing">
+          </label>
+          <label>주소 (permalink)
+            <input id="permalink" placeholder="/sdview/pricing/">
+            <small id="permalinkHint"></small>
+          </label>
+          <label>요약 (excerpt)
+            <textarea id="excerpt" rows="2" placeholder="목록에 보이는 한 줄 설명"></textarea>
+          </label>
+          <div class="meta__row">
+            <label>작성일 <input id="date" type="date"></label>
+            <label>수정일 <input id="modified" type="date"></label>
+          </div>
+          <div class="meta__row meta__checks">
+            <label class="check"><input id="toc" type="checkbox" checked> 목차</label>
+            <label class="check"><input id="tocSticky" type="checkbox" checked> 목차 고정</label>
+          </div>
+          <div class="meta__file">
+            <small>저장 파일</small>
+            <code id="filePreview">-</code>
+          </div>
+          <div class="meta__tips">
+            <b>사용 팁</b>
+            <ul>
+              <li>캡처는 <kbd>Ctrl</kbd>+<kbd>V</kbd>로 바로 붙여넣기</li>
+              <li>형광펜: 글자 선택 후 툴바의 <mark>형광펜</mark></li>
+              <li>작성 내용은 이 브라우저에 자동 임시저장</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <div id="modal" class="modal" hidden><div class="modal__box" id="modalBox"></div></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="lib/editor-bundle.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
