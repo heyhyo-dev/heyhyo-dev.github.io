@@ -6,7 +6,7 @@
   'use strict';
 
   // 버전: 올릴 때마다 이 값, version.json, index.html 의 ?v= 를 같이 올린다
-  var VERSION = '2.2.0';
+  var VERSION = '2.4.0';
 
   // ───────────────────────── 설정 ─────────────────────────
   var CFG = {
@@ -40,6 +40,15 @@
     { name: 'UI5', prefix: 'ui5', tags: ['UI5'] },
     { name: 'RAP', prefix: 'rap', tags: ['RAP'] }
   ];
+
+  // 블로그 사이드바(_data/navigation.yml)와 같은 묶음
+  var GROUPS = [
+    { name: 'SAP ABAP', cats: ['ABAP', 'NewABAP'] },
+    { name: 'MM', cats: ['MM_Overview', 'Purchasing', 'Mat.Planning', 'Inventory', 'Invoice'] },
+    { name: 'SD', cats: ['SD_Overview'] },
+    { name: 'BTP', cats: ['RAP', 'UI5'] }
+  ];
+  var TREE_KEY = 'heyhyo-admin-tree-closed';
 
   // 테마(Minimal Mistakes)의 notice 클래스 — 블로그에서 색 상자로 표시됨
   var NOTICES = [
@@ -1248,7 +1257,9 @@
   function listDir(dir) {
     return gh('/contents/' + dir + '?ref=' + CFG.branch).catch(function (e) { if (e.status === 404) return []; throw e; });
   }
+  var postsMetaLoaded = false;
   function loadPosts() {
+    postsMetaLoaded = false;
     return Promise.all([listDir(CFG.postsDir), listDir(CFG.draftsDir)]).then(function (lists) {
       posts = lists[0].concat(lists[1]).filter(function (f) { return /\.(md|markdown)$/.test(f.name); }).map(function (f) {
         var draft = isDraftPath(f.path);
@@ -1258,7 +1269,7 @@
       var i = 0;
       (function next() {
         var batch = posts.slice(i, i + 6); i += 6;
-        if (!batch.length) return;
+        if (!batch.length) { postsMetaLoaded = true; return; }
         Promise.all(batch.map(function (p) {
           return gh('/contents/' + encPath(p.path) + '?ref=' + CFG.branch).then(function (f) {
             var fm = parsePost(b64ToUtf8(f.content)).fm;
@@ -1274,16 +1285,50 @@
     if (p.status === 'private') return '<span class="badge badge--private">비공개</span>';
     return '';
   }
+  var treeClosed = (function () { try { return JSON.parse(localStorage.getItem(TREE_KEY) || '{}'); } catch (e) { return {}; } })();
+  function postItem(p) {
+    return '<li class="post' + (cur && cur.path === p.path ? ' on' : '') + '" data-path="' + esc(p.path) + '">' + badge(p) + '<span class="t">' + esc(p.title) +
+      '</span><span class="d">' + esc(p.date || '') + (p.status !== 'post' && p.category ? ' · ' + esc(p.category) : '') + '</span></li>';
+  }
+  function treeNode(id, label, items, inner, level, searching) {
+    var open = searching || !treeClosed[id];
+    return '<li class="tree tree--' + level + (open ? ' open' : '') + '" data-node="' + esc(id) + '">' +
+      '<button type="button" class="tree__head"><span class="tree__caret" aria-hidden="true"></span><span class="tree__label">' + esc(label) +
+      '</span><span class="tree__count">' + items.length + '</span></button><ul class="tree__kids">' + inner + '</ul></li>';
+  }
   function renderList() {
-    var qv = $('search').value.trim().toLowerCase();
-    var rank = function (p) { return p.status === 'post' ? 1 : 0; };
-    var html = posts.filter(function (p) { return !qv || (p.title + ' ' + (p.category || '')).toLowerCase().indexOf(qv) >= 0; })
-      .sort(function (a, b) { return rank(a) - rank(b) || (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.name < b.name ? 1 : -1)); })
-      .map(function (p) {
-        return '<li class="post' + (cur && cur.path === p.path ? ' on' : '') + '" data-path="' + esc(p.path) + '">' + badge(p) + '<span class="t">' + esc(p.title) +
-          '</span><span class="d">' + esc(p.date) + (p.category ? ' · ' + esc(p.category) : '') + '</span></li>';
+    var qv = $('search').value.trim().toLowerCase(), searching = !!qv;
+    var list = posts.filter(function (p) { return !qv || (p.title + ' ' + (p.category || '')).toLowerCase().indexOf(qv) >= 0; })
+      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.name < b.name ? 1 : -1); });
+    var drafts = list.filter(function (p) { return p.status !== 'post'; }), pub = list.filter(function (p) { return p.status === 'post'; });
+    var html = '', known = [];
+    if (drafts.length) html += treeNode('drafts', '비공개 · 예약', drafts, drafts.map(postItem).join(''), 1, searching);
+    GROUPS.forEach(function (g) {
+      known = known.concat(g.cats);
+      var inGroup = pub.filter(function (p) { return g.cats.indexOf(p.category) >= 0; });
+      if (!inGroup.length) return;
+      var sub = g.cats.map(function (c) {
+        var ps = inGroup.filter(function (p) { return p.category === c; });
+        return ps.length ? treeNode(g.name + '/' + c, c, ps, ps.map(postItem).join(''), 2, searching) : '';
       }).join('');
-    $('postList').innerHTML = html || '<li class="muted">글이 없습니다</li>';
+      html += treeNode(g.name, g.name, inGroup, sub, 1, searching);
+    });
+    var rest = pub.filter(function (p) { return known.indexOf(p.category) < 0; });
+    if (rest.length) {
+      var cats = [];
+      rest.forEach(function (p) { var c = p.category || '분류 불러오는 중'; if (cats.indexOf(c) < 0) cats.push(c); });
+      html += treeNode('etc', '기타', rest, cats.map(function (c) {
+        var ps = rest.filter(function (p) { return (p.category || '분류 불러오는 중') === c; });
+        return treeNode('etc/' + c, c, ps, ps.map(postItem).join(''), 2, searching);
+      }).join(''), 1, searching);
+    }
+    $('postList').innerHTML = html || '<li class="muted">' + (qv ? '검색 결과가 없습니다' : '글이 없습니다') + '</li>';
+  }
+  function toggleNode(li) {
+    li.classList.toggle('open');
+    treeClosed[li.dataset.node] = !li.classList.contains('open');
+    if (!treeClosed[li.dataset.node]) delete treeClosed[li.dataset.node];
+    try { localStorage.setItem(TREE_KEY, JSON.stringify(treeClosed)); } catch (e) { }
   }
   function highlight(path) {
     document.querySelectorAll('#postList li.post').forEach(function (li) { li.classList.toggle('on', li.dataset.path === path); });
@@ -1520,7 +1565,7 @@
       wrap.appendChild(b);
     });
     document.querySelectorAll('.mode button').forEach(function (b) { b.onclick = function () { setMode(b.dataset.mode); }; });
-    CATEGORIES.forEach(function (c) { var o = el('option'); o.value = o.textContent = c.name; $('category').appendChild(o); });
+    fillCategorySelect();
 
     slash.el = el('div', 'slash'); slash.el.hidden = true; document.body.appendChild(slash.el);
     slash.el.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -1535,10 +1580,17 @@
     $('publishBtn').onclick = publish;
     $('search').oninput = renderList;
     $('postList').onclick = function (e) {
+      var head = e.target.closest('.tree__head');
+      if (head) { if (!$('search').value.trim()) toggleNode(head.parentElement); return; }
       var li = e.target.closest('li.post');
       if (li) openPost(posts.filter(function (p) { return p.path === li.dataset.path; })[0]);
     };
     $('category').onchange = function () { onCategoryChange(); };
+    $('catManageBtn').onclick = function (e) { e.preventDefault(); openCatManager(); };
+    $('catBody').onclick = onCatAction;
+    $('catBody').onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { var b = $('catBody').querySelector('.btn--primary'); if (b) b.click(); } };
+    $('catCancel').onclick = function () { $('catModal').hidden = true; };
+    $('catSave').onclick = saveCategories;
     ['title', 'tags', 'permalink', 'excerpt', 'date', 'modified', 'toc', 'tocSticky'].forEach(function (id) {
       $(id).addEventListener('input', markDirty); $(id).addEventListener('change', markDirty);
     });
@@ -1559,6 +1611,297 @@
     document.addEventListener('visibilitychange', function () { if (document.hidden && dirty) saveDraft(); });
   }
 
+  // ───────────────────────── 카테고리 ─────────────────────────
+  // 블로그 쪽 정의: _data/navigation.yml 의 categories(왼쪽 메뉴) + _pages/categories/category-슬러그.md(카테고리 페이지)
+  var NAV_PATH = '_data/navigation.yml', CAT_DIR = '_pages/categories';
+  var catSrc = null;   // { navText, crlf, pages: { slug: {path, text, fm} } }
+
+  function fillCategorySelect() {
+    var sel = $('category'), v = sel.value;
+    sel.innerHTML = '';
+    GROUPS.forEach(function (g) {
+      var og = el('optgroup'); og.label = g.name;
+      g.cats.forEach(function (n) { if (catInfo(n)) { var o = el('option'); o.value = o.textContent = n; og.appendChild(o); } });
+      if (og.children.length) sel.appendChild(og);
+    });
+    CATEGORIES.forEach(function (c) {
+      if (GROUPS.some(function (g) { return g.cats.indexOf(c.name) >= 0; })) return;
+      var o = el('option'); o.value = o.textContent = c.name; sel.appendChild(o);
+    });
+    if (v && !catInfo(v)) { var o = el('option'); o.value = o.textContent = v; sel.appendChild(o); }
+    if (v) sel.value = v;
+  }
+  function fmOf(text) { try { return parsePost(text).fm || {}; } catch (e) { return {}; } }
+  function defaultTags(name, group) {
+    var known = { MM_Overview: ['MM'], SD_Overview: ['SD'], Inventory: ['MM'], Purchasing: ['MM'], Invoice: ['MM'], 'Mat.Planning': ['MM'], ABAP: ['ABAP'], NewABAP: ['ABAP'], UI5: ['UI5'], RAP: ['RAP'] };
+    return known[name] || [group === 'SAP ABAP' ? 'ABAP' : group];
+  }
+  function loadCategories() {
+    return Promise.all([gh('/contents/' + NAV_PATH + '?ref=' + CFG.branch), listDir(CAT_DIR)]).then(function (r) {
+      var navText = b64ToUtf8(r[0].content);
+      return Promise.all(r[1].filter(function (f) { return /\.md$/.test(f.name); }).map(function (f) {
+        return gh('/contents/' + encPath(f.path) + '?ref=' + CFG.branch).then(function (x) { return { path: f.path, text: b64ToUtf8(x.content) }; });
+      })).then(function (pages) {
+        var bySlug = {};
+        pages.forEach(function (p) {
+          var fm = fmOf(p.text), m = String(fm.permalink || '').match(/^\/categories\/([^\/]+)\/?$/);
+          if (m) bySlug[m[1]] = { path: p.path, text: p.text, fm: fm };
+        });
+        var nav = (jsyaml.load(navText.replace(/\r\n/g, '\n'), { schema: jsyaml.CORE_SCHEMA }) || {}).categories || [];
+        var groups = [], cats = [], used = {};
+        nav.forEach(function (g) {
+          var gg = { name: String(g.title || ''), cats: [] };
+          (g.children || []).forEach(function (ch) {
+            var m = String(ch.url || '').match(/^\/categories\/([^\/]+)\/?$/), slug = m ? m[1] : '';
+            var pg = bySlug[slug], name = pg && pg.fm.taxonomy ? String(pg.fm.taxonomy) : String(ch.title || '');
+            if (!name || used[name]) return;
+            used[name] = 1; gg.cats.push(name);
+            var tags = pg && pg.fm.default_tags ? flat(pg.fm.default_tags) : defaultTags(name, gg.name);
+            cats.push({ name: name, prefix: slug || name.toLowerCase(), tags: tags, group: gg.name });
+          });
+          groups.push(gg);
+        });
+        Object.keys(bySlug).forEach(function (slug) {     // 메뉴에 없는 카테고리 페이지
+          var pg = bySlug[slug], name = String(pg.fm.taxonomy || pg.fm.title || slug);
+          if (used[name]) return;
+          used[name] = 1;
+          var etc = groups.filter(function (g) { return g.name === '기타'; })[0];
+          if (!etc) { etc = { name: '기타', cats: [] }; groups.push(etc); }
+          etc.cats.push(name);
+          cats.push({ name: name, prefix: slug, tags: pg.fm.default_tags ? flat(pg.fm.default_tags) : defaultTags(name, '기타'), group: '기타' });
+        });
+        if (!cats.length) return;
+        catSrc = { navText: navText, crlf: /\r\n/.test(navText), pages: bySlug };
+        GROUPS = groups; CATEGORIES = cats;
+        fillCategorySelect(); renderList();
+      });
+    }).catch(function (e) { console.warn('카테고리 정보를 불러오지 못해 기본값을 씁니다', e); });
+  }
+
+  // ── 저장용 텍스트 생성 ──
+  function navTextFor(groups) {
+    var src = catSrc.navText.replace(/\r\n/g, '\n'), lines = src.split('\n');
+    var start = -1, end = lines.length;
+    for (var i = 0; i < lines.length; i++) { if (/^categories:\s*$/.test(lines[i])) { start = i; break; } }
+    if (start >= 0) {
+      for (var j = start + 1; j < lines.length; j++) { if (/^[^\s#]/.test(lines[j])) { end = j; break; } }
+    }
+    var block = ['categories:'];
+    groups.forEach(function (g, gi) {
+      if (gi) block.push('');
+      block.push('  - title: ' + q(g.name));
+      if (g.cats.length) {
+        block.push('    children:');
+        g.cats.forEach(function (c) { block.push('      - title: ' + q(c.name)); block.push('        url: /categories/' + c.slug + '/'); });
+      }
+    });
+    var before = start >= 0 ? lines.slice(0, start) : lines.concat(['', '# sidebar navigation (categories)']);
+    var after = start >= 0 ? lines.slice(end) : [];
+    while (after.length && !after[0].trim()) after.shift();
+    var out = before.join('\n') + '\n' + block.join('\n') + '\n' + (after.length ? '\n' + after.join('\n') : '');
+    out = out.replace(/\n+$/, '\n');
+    return catSrc.crlf ? out.replace(/\n/g, '\r\n') : out;
+  }
+  function pageTextFor(c, old) {
+    var fm = old ? JSON.parse(JSON.stringify(old.fm)) : {};
+    ['title', 'layout', 'permalink', 'author_profile', 'taxonomy', 'sidebar', 'default_tags'].forEach(function (k) { delete fm[k]; });
+    var lines = ['title: ' + q(c.name), 'layout: category', 'permalink: /categories/' + c.slug + '/', 'author_profile: true',
+      'taxonomy: ' + q(c.name), 'sidebar:', '  nav: "categories"', 'default_tags: [' + c.tags.map(q).join(', ') + ']'];
+    var rest = Object.keys(fm).length ? '\n' + jsyaml.dump(fm, { schema: jsyaml.CORE_SCHEMA }).replace(/\n$/, '') : '';
+    var t = '---\n' + lines.join('\n') + rest + '\n---\n';
+    return old && /\r\n/.test(old.text) ? t.replace(/\n/g, '\r\n') : t;
+  }
+  // 글 머리말의 categories 에서 이름 바꾸기 (줄 단위, 나머지는 그대로)
+  function renameCategoryInPost(text, from, to) {
+    var crlf = /\r\n/.test(text), t = text.replace(/\r\n/g, '\n');
+    var m = t.match(/^---\n([\s\S]*?)\n---/);
+    if (!m) return null;
+    var lines = m[1].split('\n'), inCats = false, changed = false;
+    for (var i = 0; i < lines.length; i++) {
+      var L = lines[i], km = L.match(/^categories:\s*(.*)$/);
+      if (km) {
+        inCats = !km[1].trim();
+        if (km[1].trim()) {
+          var v; try { v = jsyaml.load(km[1], { schema: jsyaml.CORE_SCHEMA }); } catch (e) { v = null; }
+          var arr = Array.isArray(v) ? v.map(String) : v != null ? [String(v)] : [];
+          if (arr.indexOf(from) >= 0) {
+            arr = arr.map(function (x) { return x === from ? to : x; });
+            lines[i] = 'categories: ' + (Array.isArray(v) ? '[' + arr.map(q).join(', ') + ']' : q(arr[0])); changed = true;
+          }
+        }
+        continue;
+      }
+      if (inCats) {
+        var lm = L.match(/^(\s+-\s*)(.*?)\s*$/);
+        if (lm) { if (lm[2].replace(/^["']|["']$/g, '') === from) { lines[i] = lm[1] + to; changed = true; } continue; }
+        if (/^\S/.test(L) || !L.trim()) inCats = false;
+      }
+    }
+    if (!changed) return null;
+    var out = '---\n' + lines.join('\n') + '\n---' + t.slice(m[0].length);
+    return crlf ? out.replace(/\n/g, '\r\n') : out;
+  }
+
+  // ── 관리 창 ──
+  var cm = null;   // 편집 중인 사본 { groups:[{name, cats:[{name, slug, tags, orig}]}], editing }
+  var NAME_RE = /^[A-Za-z0-9가-힣][A-Za-z0-9가-힣 ._&+-]{0,39}$/, SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  function postsIn(name) { return posts.filter(function (p) { return p.category === name; }).length; }
+  function openCatManager() {
+    if (!catSrc) return toast('카테고리 정보를 아직 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.', true);
+    cm = { groups: GROUPS.map(function (g) {
+      return { name: g.name, orig: g.name, cats: g.cats.map(function (n) {
+        var c = catInfo(n); return { name: n, slug: c.prefix, tags: c.tags.slice(), orig: { name: n, slug: c.prefix, tags: c.tags.join(',') } };
+      }) };
+    }), deleted: [], editing: null };
+    renderCatManager();
+    $('catModal').hidden = false;
+  }
+  function renderCatManager(err) {
+    var h = '';
+    cm.groups.forEach(function (g, gi) {
+      var editingG = cm.editing && cm.editing.g === gi && cm.editing.c == null;
+      h += '<div class="catm__group">';
+      h += editingG
+        ? '<div class="catm__row catm__row--edit"><input id="cmGName" value="' + esc(g.name) + '" placeholder="메인 카테고리 이름"><button class="btn" data-a="cancel">취소</button><button class="btn btn--primary" data-a="gapply" data-g="' + gi + '">적용</button></div>'
+        : '<div class="catm__row catm__row--group"><span class="catm__move"><button data-a="gup" data-g="' + gi + '" title="위로">▲</button><button data-a="gdown" data-g="' + gi + '" title="아래로">▼</button></span>' +
+          '<b class="catm__name">' + esc(g.name) + '</b><span class="catm__acts"><button data-a="gedit" data-g="' + gi + '">이름 변경</button><button data-a="cadd" data-g="' + gi + '">＋ 서브</button><button class="danger" data-a="gdel" data-g="' + gi + '">삭제</button></span></div>';
+      g.cats.forEach(function (c, ci) {
+        var ed = cm.editing && cm.editing.g === gi && cm.editing.c === ci;
+        if (ed) {
+          h += '<div class="catm__row catm__row--edit catm__sub"><div class="catm__form">' +
+            '<label>이름 <input id="cmName" value="' + esc(c.name) + '" placeholder="예) Purchasing"></label>' +
+            '<label>주소 <span class="catm__slug">/<input id="cmSlug" value="' + esc(c.slug) + '" placeholder="purchasing">/</span></label>' +
+            '<label>기본 태그 <input id="cmTags" value="' + esc(c.tags.join(', ')) + '" placeholder="MM"></label>' +
+            '<label>메인 카테고리 <select id="cmGroup">' + cm.groups.map(function (gg, k) { return '<option value="' + k + '"' + (k === gi ? ' selected' : '') + '>' + esc(gg.name) + '</option>'; }).join('') + '</select></label>' +
+            (c.orig && c.orig.slug !== c.slug ? '' : '') +
+            '<p class="muted">주소는 카테고리 페이지(/categories/주소/)와 새 글 주소 앞부분에 쓰입니다. 이미 발행된 글의 주소는 바뀌지 않습니다.</p>' +
+            '</div><div class="catm__formacts"><button class="btn" data-a="cancel">취소</button><button class="btn btn--primary" data-a="capply" data-g="' + gi + '" data-c="' + ci + '">적용</button></div></div>';
+        } else {
+          var n = c.orig ? postsIn(c.orig.name) : 0;
+          h += '<div class="catm__row catm__sub"><span class="catm__move"><button data-a="cup" data-g="' + gi + '" data-c="' + ci + '" title="위로">▲</button><button data-a="cdown" data-g="' + gi + '" data-c="' + ci + '" title="아래로">▼</button></span>' +
+            '<span class="catm__name">' + esc(c.name) + (c.orig && c.orig.name !== c.name ? ' <small class="catm__was">← ' + esc(c.orig.name) + '</small>' : '') + (c.orig ? '' : ' <small class="catm__new">새로 추가</small>') +
+            '<small>/categories/' + esc(c.slug) + '/ · 태그 ' + esc(c.tags.join(', ') || '없음') + ' · 글 ' + n + '개</small></span>' +
+            '<span class="catm__acts"><button data-a="cedit" data-g="' + gi + '" data-c="' + ci + '">수정</button><button class="danger" data-a="cdel" data-g="' + gi + '" data-c="' + ci + '">삭제</button></span></div>';
+        }
+      });
+      h += '</div>';
+    });
+    if (cm.editing && cm.editing.newGroup) {
+      h += '<div class="catm__row catm__row--edit"><input id="cmGName" placeholder="새 메인 카테고리 이름 (예: FI)"><button class="btn" data-a="cancel">취소</button><button class="btn btn--primary" data-a="gcreate">추가</button></div>';
+    } else h += '<button class="btn catm__addg" data-a="gadd">＋ 메인 카테고리 추가</button>';
+    $('catBody').innerHTML = h;
+    $('catErr').textContent = err || (postsMetaLoaded ? '' : '글 목록을 불러오는 중입니다… (글 개수 확인 후 저장할 수 있어요)');
+    var f = $('catBody').querySelector('input'); if (f && cm.editing) f.focus();
+  }
+  function allCatNames(exceptG, exceptC) {
+    var out = [];
+    cm.groups.forEach(function (g, gi) { g.cats.forEach(function (c, ci) { if (!(gi === exceptG && ci === exceptC)) out.push(c); }); });
+    return out;
+  }
+  function swap(arr, i, j) { if (j < 0 || j >= arr.length) return; var t = arr[i]; arr[i] = arr[j]; arr[j] = t; }
+  function onCatAction(e) {
+    var b = e.target.closest('[data-a]'); if (!b) return;
+    var a = b.dataset.a, gi = +b.dataset.g, ci = +b.dataset.c, g = cm.groups[gi], err = '';
+    if (cm.editing && ['cancel', 'capply', 'gapply', 'gcreate'].indexOf(a) < 0) { $('catErr').textContent = '편집 중인 항목을 먼저 "적용"하거나 "취소"하세요.'; return; }
+    if (a === 'cancel') { if (cm.editing && cm.editing.fresh) cm.groups[cm.editing.g].cats.splice(cm.editing.c, 1); cm.editing = null; }
+    else if (a === 'gup' || a === 'gdown') swap(cm.groups, gi, gi + (a === 'gup' ? -1 : 1));
+    else if (a === 'cup' || a === 'cdown') swap(g.cats, ci, ci + (a === 'cup' ? -1 : 1));
+    else if (a === 'gedit') cm.editing = { g: gi };
+    else if (a === 'gadd') cm.editing = { newGroup: true };
+    else if (a === 'gapply' || a === 'gcreate') {
+      var nm = $('cmGName').value.trim();
+      if (!NAME_RE.test(nm)) err = '이름은 한글·영문·숫자로 1~40자 (공백 . _ - & + 사용 가능)';
+      else if (cm.groups.some(function (x, k) { return x.name === nm && k !== gi; })) err = '같은 이름의 메인 카테고리가 있습니다.';
+      else if (a === 'gcreate') { cm.groups.push({ name: nm, orig: null, cats: [] }); cm.editing = null; }
+      else { g.name = nm; cm.editing = null; }
+    }
+    else if (a === 'gdel') {
+      if (g.cats.length) err = '"' + g.name + '" 안에 서브 카테고리가 있어 삭제할 수 없습니다. 먼저 옮기거나 삭제하세요.';
+      else cm.groups.splice(gi, 1);
+    }
+    else if (a === 'cadd') { g.cats.push({ name: '', slug: '', tags: [g.name === 'SAP ABAP' ? 'ABAP' : g.name], orig: null }); cm.editing = { g: gi, c: g.cats.length - 1, fresh: true }; }
+    else if (a === 'cedit') cm.editing = { g: gi, c: ci };
+    else if (a === 'capply') {
+      var c = g.cats[ci], name = $('cmName').value.trim(), slug = $('cmSlug').value.trim().toLowerCase(),
+        tags = $('cmTags').value.split(',').map(function (x) { return x.trim(); }).filter(Boolean), to = +$('cmGroup').value;
+      var others = allCatNames(gi, ci);
+      if (!NAME_RE.test(name)) err = '이름은 한글·영문·숫자로 1~40자 (공백 . _ - & + 사용 가능)';
+      else if (!SLUG_RE.test(slug)) err = '주소는 영문 소문자·숫자·하이픈(-)만 쓸 수 있어요. 예) purchasing';
+      else if (others.some(function (o) { return o.name === name; })) err = '같은 이름의 카테고리가 있습니다.';
+      else if (others.some(function (o) { return o.slug === slug; })) err = '같은 주소를 쓰는 카테고리가 있습니다.';
+      else if (cm.deleted.some(function (o) { return o.slug === slug; }) && !(c.orig && c.orig.slug === slug)) err = '방금 삭제한 카테고리의 주소입니다. 저장 후 다시 시도하세요.';
+      else {
+        c.name = name; c.slug = slug; c.tags = tags;
+        if (to !== gi) { g.cats.splice(ci, 1); cm.groups[to].cats.push(c); }
+        cm.editing = null;
+      }
+    }
+    else if (a === 'cdel') {
+      var cc = g.cats[ci], n = cc.orig ? postsIn(cc.orig.name) : 0;
+      if (!postsMetaLoaded) err = '글 목록을 다 불러온 뒤 삭제할 수 있어요.';
+      else if (n) err = '"' + cc.name + '"에 글이 ' + n + '개 있어 삭제할 수 없습니다. 글의 카테고리를 먼저 바꾸세요.';
+      else { if (cc.orig) cm.deleted.push(cc.orig); g.cats.splice(ci, 1); }
+    }
+    if (err) { $('catErr').textContent = err; return; }   // 입력값은 그대로 두고 오류만 표시
+    renderCatManager();
+  }
+  function saveCategories() {
+    if (cm.editing) return renderCatManager('편집 중인 항목을 먼저 "적용"하거나 "취소"하세요.');
+    if (!postsMetaLoaded) return renderCatManager('글 목록을 불러오는 중입니다. 잠시 뒤 저장하세요.');
+    if (cm.groups.some(function (g) { return !g.name || g.cats.some(function (c) { return !NAME_RE.test(c.name) || !SLUG_RE.test(c.slug); }); })) return renderCatManager('이름이나 주소가 비어 있는 카테고리가 있습니다.');
+    var renames = [], files = [];
+    var nav = navTextFor(cm.groups);
+    if (nav !== catSrc.navText) files.push({ path: NAV_PATH, content: nav });
+    cm.groups.forEach(function (g) {
+      g.cats.forEach(function (c) {
+        var o = c.orig, old = o ? catSrc.pages[o.slug] : null;
+        var changed = !o || o.name !== c.name || o.slug !== c.slug || o.tags !== c.tags.join(',') || !old;
+        if (o && o.name !== c.name) renames.push({ from: o.name, to: c.name });
+        if (!changed) return;
+        var path = CAT_DIR + '/category-' + c.slug + '.md';
+        files.push({ path: path, content: pageTextFor(c, old) });
+        if (old && old.path !== path) files.push({ path: old.path, del: true });
+      });
+    });
+    cm.deleted.forEach(function (o) { var pg = catSrc.pages[o.slug]; if (pg) files.push({ path: pg.path, del: true }); });
+    if (!files.length && !renames.length) { $('catModal').hidden = true; return; }
+    $('catSave').disabled = true; $('catErr').textContent = '저장 중…';
+    // 이름이 바뀐 카테고리를 쓰는 글(_posts·_drafts) 머리말도 함께 수정
+    var scan = renames.length ? Promise.all(posts.map(function (p) {
+      return gh('/contents/' + encPath(p.path) + '?ref=' + CFG.branch).then(function (f) {
+        var t = b64ToUtf8(f.content);
+        renames.forEach(function (r) { var n = renameCategoryInPost(t, r.from, r.to); if (n != null) t = n; });
+        if (t !== b64ToUtf8(f.content)) files.push({ path: p.path, content: t });
+      });
+    })) : Promise.resolve();
+    var headSha, changedPosts = [];
+    scan.then(function () { return gh('/git/ref/heads/' + CFG.branch); })
+      .then(function (ref) { headSha = ref.object.sha; return gh('/git/commits/' + headSha); })
+      .then(function (commit) {
+        var tree = files.map(function (f) {
+          if (f.path.indexOf(CFG.postsDir + '/') === 0 || isDraftPath(f.path)) changedPosts.push(f.path);
+          return f.del ? { path: f.path, mode: '100644', type: 'blob', sha: null } : { path: f.path, mode: '100644', type: 'blob', content: f.content };
+        });
+        return gh('/git/trees', { method: 'POST', body: { base_tree: commit.tree.sha, tree: tree } });
+      })
+      .then(function (tree) { return gh('/git/commits', { method: 'POST', body: { message: 'Update categories' + (renames.length ? ' (' + renames.map(function (r) { return r.from + ' → ' + r.to; }).join(', ') + ')' : ''), tree: tree.sha, parents: [headSha] } }); })
+      .then(function (commit) { return gh('/git/refs/heads/' + CFG.branch, { method: 'PATCH', body: { sha: commit.sha } }).then(function () { return commit; }); })
+      .then(function (commit) {
+        $('catModal').hidden = true;
+        var curRen = renames.filter(function (r) { return r.from === $('category').value; })[0];
+        var refreshCur = cur.path && changedPosts.indexOf(cur.path) >= 0
+          ? gh('/contents/' + encPath(cur.path) + '?ref=' + commit.sha).then(function (f) { cur.sha = f.sha; var fm = fmOf(b64ToUtf8(f.content)); cur.extra = fm; }) : Promise.resolve();
+        return refreshCur.then(function () { return loadCategories(); }).then(function () {
+          if (curRen) { $('category').value = curRen.to; }
+          loadPosts();
+          toast('카테고리를 저장했습니다. 블로그 반영까지 1~2분 걸립니다.');
+          watchBuild(commit.sha);
+        });
+      })
+      .catch(function (e) { $('catErr').textContent = '저장 실패: ' + e.message; })
+      .then(function () { $('catSave').disabled = false; });
+  }
+
   function start() {
     $('login').hidden = true;
     $('app').hidden = false;
@@ -1566,6 +1909,7 @@
     createEditor();
     bind();
     loadPosts();
+    loadCategories();
     openNew();
   }
 
@@ -1612,6 +1956,6 @@
   window.__admin = {
     addHardBreaks: addHardBreaks, stripHardBreaks: stripHardBreaks, widthToBlog: widthToBlog, widthToEditor: widthToEditor,
     riskyHtml: riskyHtml, parsePost: parsePost, buildFrontMatter: buildFrontMatter,
-    get editor() { return editor; }, get cur() { return cur; }, slash: slash, handle: handle, getBody: function () { return getBody(); }
+    get editor() { return editor; }, get cur() { return cur; }, slash: slash, handle: handle, getBody: function () { return getBody(); }, renameCategoryInPost: renameCategoryInPost
   };
 })();

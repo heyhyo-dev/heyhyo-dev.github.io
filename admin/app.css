@@ -249,3 +249,58 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 .pubopt input[type=datetime-local] { margin-top: 6px; font-size: 16px; padding: 7px 9px; }
 #modeErr { color: #c0392b; min-height: 1em; margin: 8px 0 0; }
 @media (max-width: 900px) { .homebtn { padding: 6px 8px; } }
+
+/* 글 목록 트리 */
+.side__list ul { list-style: none; margin: 0; padding: 0; }
+.tree__head { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; border-radius: 7px; color: var(--text); }
+.tree__head:hover { background: #f3f3f5; }
+.tree--1 > .tree__head { padding: 8px 8px; font-weight: 700; font-size: 13px; }
+.tree--2 > .tree__head { padding: 6px 8px 6px 14px; font-weight: 600; font-size: 12.5px; color: #4a4a55; }
+.tree__caret { width: 0; height: 0; border-left: 5px solid #9a9aa3; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s; flex-shrink: 0; }
+.tree.open > .tree__head .tree__caret { transform: rotate(90deg); }
+.tree__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree__count { font-size: 11px; font-weight: 600; color: #8a8a95; background: #f1f1f4; border-radius: 10px; padding: 1px 7px; }
+.tree__kids { display: none; }
+.tree.open > .tree__kids { display: block; }
+.tree--1 + .tree--1 { margin-top: 2px; }
+.tree--1 > .tree__kids > li.post { margin-left: 14px; }
+.tree--2 > .tree__kids > li.post { margin-left: 24px; border-left: 2px solid #ececf0; border-radius: 0 8px 8px 0; }
+.tree--2 > .tree__kids > li.post.on { border-left-color: var(--plum); }
+.tree[data-node="drafts"] > .tree__head { color: #b26200; }
+
+/* 카테고리 관리 */
+.meta__lbl { display: flex; align-items: center; justify-content: space-between; }
+.meta__mini { font-size: 12px; font-weight: 500; color: var(--plum); }
+.catm { width: min(640px, 100%); }
+.catm__help { font-size: 12.5px; margin-top: -4px; }
+.catm__group { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+.catm__row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid #f0f0f3; }
+.catm__row:first-child { border-top: 0; }
+.catm__row--group { background: #fafafb; }
+.catm__sub { padding-left: 22px; }
+.catm__name { flex: 1; min-width: 0; display: grid; }
+.catm__name small { color: var(--muted); font-size: 11.5px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catm__name .catm__was { display: inline; color: #b26200; }
+.catm__name .catm__new { display: inline; color: #2f7d32; }
+.catm__move { display: inline-flex; flex-direction: column; }
+.catm__move button { border: 0; background: none; color: #9a9aa3; font-size: 9px; line-height: 1; padding: 2px 4px; cursor: pointer; }
+.catm__move button:hover { color: var(--plum); }
+.catm__acts { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.catm__acts button { border: 0; background: none; font: inherit; font-size: 12px; color: #55555e; padding: 5px 7px; border-radius: 6px; cursor: pointer; }
+.catm__acts button:hover { background: #ececf0; }
+.catm__acts button.danger { color: #c0392b; }
+.catm__row--edit { background: var(--plum-soft); flex-wrap: wrap; }
+.catm__row--edit > input { flex: 1; min-width: 160px; }
+.catm__form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; flex: 1; min-width: 0; }
+.catm__form label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.catm__form input, .catm__form select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; font: inherit; font-weight: 400; background: #fff; }
+.catm__form p { grid-column: 1 / -1; margin: 0; font-size: 11.5px; }
+.catm__slug { display: flex; align-items: center; gap: 3px; font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+.catm__formacts { display: flex; gap: 6px; justify-content: flex-end; width: 100%; }
+.catm__addg { width: 100%; border-style: dashed; }
+.catm__err { color: #c0392b; min-height: 1.2em; margin: 8px 0 0; font-size: 12.5px; }
+@media (max-width: 900px) {
+  .catm__form { grid-template-columns: 1fr; }
+  .catm__acts button { padding: 6px 6px; }
+  .catm__form input, .catm__form select, .catm__row--edit > input { font-size: 16px; }
+}

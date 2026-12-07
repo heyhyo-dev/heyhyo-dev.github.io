@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#7a4a8c">
   <title>heyhyo Devlog · 글쓰기</title>
-  <link rel="stylesheet" href="lib/editor-bundle.css?v=2.2.0">
-  <link rel="stylesheet" href="app.css?v=2.2.0">
+  <link rel="stylesheet" href="lib/editor-bundle.css?v=2.4.0">
+  <link rel="stylesheet" href="app.css?v=2.4.0">
 </head>
 <body>
 
@@ -83,7 +83,7 @@
             <button class="iconbtn" data-close aria-label="닫기">✕</button>
           </div>
           <div id="pubState" class="pubstate"></div>
-          <label>카테고리
+          <label><span class="meta__lbl">카테고리 <button type="button" id="catManageBtn" class="linkbtn meta__mini">⚙ 관리</button></span>
             <select id="category"></select>
           </label>
           <label>태그 <small>쉼표로 구분</small>
@@ -132,10 +132,19 @@
     <div id="scrim" class="scrim"></div>
   </div>
 
+  <div id="catModal" class="modal" hidden>
+    <div class="modal__box catm">
+      <h3>카테고리 관리</h3>
+      <p class="muted catm__help">블로그 왼쪽 메뉴와 카테고리 페이지에 반영됩니다. <b>저장</b>을 누르기 전에는 아무것도 바뀌지 않아요. 글이 있는 카테고리는 삭제할 수 없고, 이름을 바꾸면 그 카테고리의 글도 함께 바뀝니다.</p>
+      <div id="catBody"></div>
+      <p id="catErr" class="catm__err"></p>
+      <div class="modal__actions"><button id="catCancel" class="btn">취소</button><button id="catSave" class="btn btn--primary">저장</button></div>
+    </div>
+  </div>
   <div id="modal" class="modal" hidden><div class="modal__box" id="modalBox"></div></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="lib/editor-bundle.js?v=2.2.0"></script>
-  <script src="app.js?v=2.2.0"></script>
+  <script src="lib/editor-bundle.js?v=2.4.0"></script>
+  <script src="app.js?v=2.4.0"></script>
 </body>
 </html>
